@@ -906,10 +906,32 @@ append_local_protocol_rule() {
   esac
 }
 
+apply_mms_bypass_rules() {
+  local table_name="$1"
+  local chain_name="$2"
+  local mms_uid_path="${mms_uid_file:-${box_run_state}/mms.uid}"
+  local mms_uid
+
+  # 彩信直连：彩信应用的流量不进代理，交给系统按 mms APN 直连
+  # （彩信网关如 10.0.0.172:80 只能从运营商 mms/WAP APN 内访问，走代理永远下载不下来）
+  [ "${mms_bypass:-true}" = "true" ] || return 0
+  [ -s "${mms_uid_path}" ] || prepare_mms_uids
+  [ -s "${mms_uid_path}" ] || return 0
+
+  while read -r mms_uid; do
+    case "${mms_uid}" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    ensure_rule_append "${table_name}" "${chain_name}" -m owner --uid-owner "${mms_uid}" -j RETURN
+  done < "${mms_uid_path}"
+}
+
 apply_local_proxy_rules() {
   local table_name="$1"
   local chain_name="$2"
   local action="$3"
+
+  apply_mms_bypass_rules "${table_name}" "${chain_name}"
 
   case "${proxy_mode}" in
     core)
@@ -1080,6 +1102,8 @@ append_tun_bypass_destination_rules() {
 
 append_tun_proxy_mode_rules() {
   local chain_name="$1"
+
+  apply_mms_bypass_rules mangle "${chain_name}"
 
   case "${proxy_mode}" in
     blacklist|black)

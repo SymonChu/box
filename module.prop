@@ -2,9 +2,9 @@ id=box_for_root
 
 name=Box for Magisk/KernelSU
 
-version=1.2.11
+version=1.2.12
 
-versionCode=20261014
+versionCode=20261209
 
 author=boxproxy,taamarin
 

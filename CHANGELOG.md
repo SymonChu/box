@@ -1,3 +1,10 @@
+#### Changelog 1.2.12 - 09-12-2026
+- fix(mms): 开代理后彩信下载不下来。彩信走运营商的 mms/WAP APN，网关（如 10.0.0.172:80）只能从该 APN 内访问；此前 TUN/透明代理把彩信应用的流量全部接管，包发不出去也拉不回来，表现为一直「正在下载」/下载失败
+- feat(service): 启动时按 `mms_packages`（精确）+ `mms_package_keywords`（包名包含）从 `packages.list` 解析彩信应用 UID，TUN 模式写进 `tun.exclude-uid`（core 模式同样生效，配置里没这个键会自动补一行）；透明代理模式（tproxy/redirect/mixed 以及 TUN+CNIP 策略路由）加 owner-uid RETURN 直连规则
+- feat(settings): 新增 `mms_bypass` / `mms_packages` / `mms_package_keywords`，预置 AOSP、Google、三星、华为、荣耀、vivo、OPPO、一加、小米等常见彩信包名；升级后默认开启
+- 注意: 彩信应用被排除出代理后，它自己的普通上网流量也走直连；若仍下不来，用 `pm list packages | grep -iE 'mms|messaging'` 查出本机包名加进 `mms_packages`
+- 回归: settings.ini 解析、UID 解析（含无彩信应用/空表）、core 与 blacklist 两种模式的 exclude-uid 改写、重复启动幂等、YAML 合法性
+
 #### Changelog 1.2.11 - 13-10-2026
 - feat(webui): 新增本机订阅填写页（busybox httpd, 只监听 127.0.0.1:9099, 带访问令牌+URL 白名单），手机浏览器即可填订阅，不用改任何配置文件
 - feat(service): 启动/重启自动拉起订阅页，停止时一并关闭；模块 WebUI 入口指向订阅填写页

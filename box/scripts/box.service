@@ -830,6 +830,13 @@ prepare_mihomo() {
   fi
 
   if [[ "${network_mode}" == @(mixed|tun) ]]; then
+    # 彩信直连：拿到需要排除的彩信应用 UID（start_box 已解析过，这里兜住直接调用的场景）
+    local mms_uid_path="${mms_uid_file:-${box_run_state}/mms.uid}"
+    [ -s "${mms_uid_path}" ] || prepare_mms_uids
+    local mms_exclude_uid=""
+    if [ -s "${mms_uid_path}" ]; then
+      mms_exclude_uid=$(busybox tr '\n' ',' < "${mms_uid_path}" | sed 's/,$//')
+    fi
     # 当 TUN + CNIP 由 box.iptables 接管策略路由时，这里只同步 tun 开关，不再让 Mihomo 自动写路由。
     local mihomo_tun_auto_route
     local mihomo_tun_strict_route
@@ -861,7 +868,7 @@ prepare_mihomo() {
         "  auto-redirect: ${mihomo_tun_auto_redirect}" \
         "  auto-detect-interface: ${mihomo_tun_auto_detect_interface}" \
         '  include-android-user: [0, 10]' \
-        '  exclude-uid: []' \
+        "  exclude-uid: [${mms_exclude_uid}]" \
         '  include-uid: []' \ >> "${mihomo_config}"
       log Debug "已为 ${mihomo_config} 添加 [tun] 配置"
     else
@@ -876,10 +883,14 @@ prepare_mihomo() {
     fi
 
     if [ "${proxy_mode}" = "core" ]; then
-      sed_file_if_changed "${mihomo_config}" -e "s/exclude-uid:.*/exclude-uid: []/g" \
+      sed_file_if_changed "${mihomo_config}" -e "s/exclude-uid:.*/exclude-uid: [${mms_exclude_uid}]/g" \
           -e "s/include-uid:.*/include-uid: []/g" \
           -e "/tun:/,/enable:/ { /enable: false/ s/enable: false/enable: true/ }"
-      log_service_results "mihomo" "core" ""
+      # 配置里可能根本没有 exclude-uid 键（精简配置就是），此时上面的替换是空操作，补一行
+      if ! busybox grep -q '^[[:space:]]*exclude-uid:' "${mihomo_config}"; then
+        sed_file_if_changed "${mihomo_config}" "/^tun:/a \\  exclude-uid: [${mms_exclude_uid}]"
+      fi
+      log_service_results "mihomo" "core" "${mms_exclude_uid}"
     else
       # 为 tun 添加 include-uid/exclude-uid
       if [ -f "${uid_list}" ]; then
@@ -906,11 +917,15 @@ prepare_mihomo() {
           sed_file_if_changed "${mihomo_config}" "/^tun:/a \  $mode-uid: []"
       fi
 
-      # 添加uid到配置
-      if [ -n "${list_uid}" ]; then
-        sed_file_if_changed "${mihomo_config}" "s/${mode}-uid:.*/${mode}-uid: [${list_uid}]/g"
+      # 添加uid到配置（exclude 模式额外并入彩信应用 UID，否则彩信仍被 TUN 抢走）
+      local final_uid="${list_uid}"
+      if [ "${mode}" = "exclude" ] && [ -n "${mms_exclude_uid}" ]; then
+        final_uid="${list_uid:+${list_uid},}${mms_exclude_uid}"
       fi
-      log_service_results "mihomo" "$mode" "$list_uid"
+      if [ -n "${final_uid}" ]; then
+        sed_file_if_changed "${mihomo_config}" "s/${mode}-uid:.*/${mode}-uid: [${final_uid}]/g"
+      fi
+      log_service_results "mihomo" "$mode" "${final_uid}"
     fi
 
   else
@@ -1228,6 +1243,7 @@ get_dns_mode() {
 
 start_box() {
   find_packages_uid
+  prepare_mms_uids
   get_dns_mode
   set_description running
 
